@@ -191,7 +191,13 @@ export async function limparSessaoCookie() {
 
 export async function usuarioAtual(): Promise<Usuario | null> {
   const jar = await cookies();
-  const valor = jar.get(COOKIE_NOME)?.value;
+  return usuarioDaSessao(jar.get(COOKIE_NOME)?.value);
+}
+
+export const NOME_COOKIE_SESSAO = COOKIE_NOME;
+
+/** Usuario dono do cookie de sessao (assinatura conferida), ou null. */
+export async function usuarioDaSessao(valor: string | undefined): Promise<Usuario | null> {
   if (!valor) return null;
   const uid = await lerTokenSessao(valor);
   if (!uid) return null;

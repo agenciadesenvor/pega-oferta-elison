@@ -11,6 +11,7 @@ import {
   usuarioAtual,
 } from "@/lib/auth";
 import { getConfigOperacao, salvarConfigOperacao } from "@/lib/db";
+import { emNuvem } from "@/lib/nuvem";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,15 @@ export async function POST(req: Request) {
   }
 
   if (body.acao === "instalar") {
+    // Na internet, quem abrisse /instalar primeiro viraria dono do painel.
+    if (emNuvem() && process.env.PEGA_OFERTA_PERMITIR_INSTALAR !== "1") {
+      return NextResponse.json(
+        {
+          erro: "Por segurança, a conta é criada pelo sistema rodando no seu computador, ligado ao mesmo banco. Depois é só entrar aqui.",
+        },
+        { status: 403 }
+      );
+    }
     if (await estaInstalado()) {
       return NextResponse.json(
         { erro: "Já existe uma conta cadastrada. Faça login em /entrar." },
@@ -123,6 +133,9 @@ export async function POST(req: Request) {
   }
 
   if (body.acao === "resetar_conta") {
+    if (!(await usuarioAtual())) {
+      return NextResponse.json({ erro: "Faça login para continuar." }, { status: 401 });
+    }
     await resetarContaLocal();
     await limparSessaoCookie();
     return NextResponse.json({ ok: true });

@@ -21,6 +21,7 @@ function subir(nome, comando, args, cwd) {
 
 const raiz = process.cwd();
 const waDir = path.join(raiz, "servicos", "whatsapp");
+const interno = (process.env.PEGA_INTERNO_SEGREDO || "").trim() || "1";
 const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
 
 console.log("[tudo] Subindo pega-oferta (Web + WhatsApp QR + Coletor 20s + Piloto Automatico)...");
@@ -40,7 +41,7 @@ async function rodarColetorContinuo() {
   try {
     const res = await fetch(`${appUrl}/api/fontes/coletar`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-pega-interno": interno },
       body: JSON.stringify({ automatico: true }),
     });
     if (!res.ok) return;
@@ -69,7 +70,7 @@ let rodando = false;
 const timerPiloto = setInterval(async () => {
   if (rodando) return;
   try {
-    const res = await fetch(`${appUrl}/api/automacao`);
+    const res = await fetch(`${appUrl}/api/automacao`, { headers: { "x-pega-interno": interno } });
     if (!res.ok) return;
     const data = await res.json();
     if (!data?.config?.ativo) return;
@@ -79,7 +80,7 @@ const timerPiloto = setInterval(async () => {
     ultimoDisparo = Date.now();
     const run = await fetch(`${appUrl}/api/automacao`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-pega-interno": interno },
       body: JSON.stringify({ forcar: false }),
     });
     const out = await run.json().catch(() => ({}));

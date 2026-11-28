@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { gerarId, getDb } from "./db";
 import type { Db } from "./sql";
+import { chamadaInternaValida, emNuvem } from "./nuvem";
 
 export interface ApiTokenRow {
   id: string;
@@ -84,11 +85,10 @@ export async function revogarTokenApi(id: string): Promise<boolean> {
 
 export async function autenticarApiV1(req: Request): Promise<{ ok: boolean; origem?: string }> {
   // Chamadas internas do servico WhatsApp local (espelhamento)
-  if (req.headers.get("x-pega-interno") === "1") {
+  if (chamadaInternaValida(req.headers.get("x-pega-interno"))) {
     return { ok: true, origem: "interno" };
   }
 
-  const db = await getDbTokens();
   const auth = (req.headers.get("authorization") || "").trim();
   const xKey = (req.headers.get("x-api-key") || "").trim();
   const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
@@ -99,6 +99,10 @@ export async function autenticarApiV1(req: Request): Promise<{ ok: boolean; orig
     return { ok: true, origem: "env" };
   }
 
+  // Na nuvem, sem token nada passa (e nem consulta o banco).
+  if (!candidato && emNuvem()) return { ok: false };
+
+  const db = await getDbTokens();
   if (candidato) {
     const row = await db
       .prepare("SELECT id, nome FROM api_tokens WHERE token = ? AND ativo = 1 LIMIT 1")
@@ -113,7 +117,8 @@ export async function autenticarApiV1(req: Request): Promise<{ ok: boolean; orig
     return { ok: false };
   }
 
-  // Se nao houver nenhum token criado ainda e nenhuma envKey, permite acesso local para nao quebrar extensao/dev
+  // Se nao houver nenhum token criado ainda e nenhuma envKey, permite acesso local para nao quebrar extensao/dev.
+  // (Na nuvem ja saiu acima: la isso deixaria a API aberta para qualquer um.)
   const totalTokens = (
     await db.prepare("SELECT COUNT(*) as total FROM api_tokens WHERE ativo = 1").get() as { total: number }
   ).total;
