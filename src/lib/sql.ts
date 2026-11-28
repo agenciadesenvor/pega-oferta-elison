@@ -128,6 +128,7 @@ function criarPostgres(url: string): Db {
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock(727274)");
         await client.query(traduzirDdlParaPostgres(sql));
+        await client.query(TRANCAR_TABELAS);
         await client.query("COMMIT");
       } catch (err) {
         await client.query("ROLLBACK").catch(() => {});
@@ -138,6 +139,25 @@ function criarPostgres(url: string): Db {
     },
   };
 }
+
+/**
+ * No Supabase, tabela sem RLS fica aberta para quem tem a chave publica do
+ * projeto (Data API). O sistema entra como dono das tabelas, que ignora o RLS,
+ * entao ligar o RLS sem nenhuma regra fecha a porta de fora sem afetar o app.
+ */
+const TRANCAR_TABELAS = `
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN
+    SELECT c.relname FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = current_schema() AND c.relkind = 'r'
+      AND NOT c.relrowsecurity AND pg_get_userbyid(c.relowner) = current_user
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t.relname);
+  END LOOP;
+END $$;`;
 
 // --------------------------------------------------------------- Abrir
 
