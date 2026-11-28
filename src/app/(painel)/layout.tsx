@@ -63,7 +63,7 @@ export default async function PainelLayout({
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 500);
-    const r = await fetch("http://127.0.0.1:4320/status", { signal: ctrl.signal, cache: "no-store" });
+    const r = await fetch(`${(process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "")}/status`, { signal: ctrl.signal, cache: "no-store" });
     clearTimeout(t);
     if (r.ok) {
       const st = (await r.json()) as { estado?: string; numero?: string | null };

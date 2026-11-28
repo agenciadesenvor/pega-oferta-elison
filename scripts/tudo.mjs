@@ -2,6 +2,9 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+// Carrega o .env (PORT, APP_URL, WHATSAPP_PORT, WHATSAPP_URL) para o painel, o WhatsApp e este script.
+if (fs.existsSync(".env")) process.loadEnvFile(".env");
+
 const filhos = [];
 
 function subir(nome, comando, args, cwd) {

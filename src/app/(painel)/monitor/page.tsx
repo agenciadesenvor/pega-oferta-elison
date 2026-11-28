@@ -130,7 +130,7 @@ export default function MonitorPage() {
   }
 
   function copiarBookmarklet() {
-    const code = "javascript:(function(){const t=document.title;const u=location.href;fetch('http://localhost:3000/api/v1/ofertas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t+'\n'+u,disparar:false})}).then(r=>r.ok?alert('Enviado pro pega-oferta!'):alert('Erro ao enviar')).catch(()=>alert('Ligue o pega-oferta em localhost:3000'));})();";
+    const code = "javascript:(function(){const t=document.title;const u=location.href;fetch('"+location.origin+"/api/v1/ofertas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t+'\n'+u,disparar:false})}).then(r=>r.ok?alert('Enviado pro pega-oferta!'):alert('Erro ao enviar')).catch(()=>alert('Ligue o pega-oferta em "+location.host+"'));})();";
     navigator.clipboard.writeText(code).catch(() => {});
     setCopiadoBook(true);
     setTimeout(() => setCopiadoBook(false), 2500);
