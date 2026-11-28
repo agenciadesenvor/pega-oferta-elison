@@ -17,8 +17,8 @@ export interface ResultadoMonitor {
 }
 
 export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor | null> {
-  const db = getDbV4();
-  const monitor = db
+  const db = await getDbV4();
+  const monitor = await db
     .prepare("SELECT * FROM monitores_preco WHERE id = ?")
     .get(monitorId) as unknown as MonitorPreco | undefined;
   if (!monitor) return null;
@@ -39,7 +39,7 @@ export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor
   const alvoAtingido = precoDetectado > 0 && monitor.preco_alvo > 0 && precoDetectado <= monitor.preco_alvo;
   const status = alvoAtingido ? "alvo_atingido" : "monitorando";
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE monitores_preco
     SET titulo = ?, imagem_url = ?, preco_atual = ?, menor_preco = ?, status = ?, ultimo_check = ?
     WHERE id = ?
@@ -50,14 +50,14 @@ export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor
   if (alvoAtingido) {
     const loja = detectarLoja(monitor.url);
     const hash = extrairHashDedup(monitor.url, titulo);
-    registrarPrecoHistorico(hash, precoDetectado);
+    await registrarPrecoHistorico(hash, precoDetectado);
 
-    const jaExiste = db
+    const jaExiste = await db
       .prepare("SELECT id FROM ofertas WHERE hash_dedup = ? AND criado_em >= ? LIMIT 1")
       .get(hash, new Date(Date.now() - 24 * 3600_000).toISOString()) as { id: string } | undefined;
 
     if (!jaExiste) {
-      const marca = db.prepare("SELECT * FROM marcas LIMIT 1").get() as unknown as Marca | undefined;
+      const marca = await db.prepare("SELECT * FROM marcas LIMIT 1").get() as unknown as Marca | undefined;
       if (marca) {
         const conv = await finalizarLinkAfiliado(
           converterLinkAfiliado(monitor.url, {
@@ -79,7 +79,7 @@ export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor
           precoAntigo > precoDetectado ? Math.round(((precoAntigo - precoDetectado) / precoAntigo) * 100) : 0;
 
         ofertaCriadaId = gerarId("ofr");
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO ofertas
             (id, marca_id, titulo, loja, url_original, url_afiliado, hash_dedup, preco_antigo, preco, desconto_pct, cupom, imagem_url, texto_original, status, cliques, exemplo, criado_em)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 'aprovada', 0, 0, ?)
@@ -113,9 +113,9 @@ export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor
 }
 
 export async function executarCicloAutomacao(forcar = false) {
-  const db = getDbV4();
-  const cfg = getConfigAutomacao();
-  const op = getConfigOperacao();
+  const db = await getDbV4();
+  const cfg = await getConfigAutomacao();
+  const op = await getConfigOperacao();
 
   if (!forcar && !cfg.ativo) {
     return { executado: false, motivo: "Piloto automatico desligado." };
@@ -129,7 +129,7 @@ export async function executarCicloAutomacao(forcar = false) {
 
   if (cfg.coletar_rss) {
     try {
-      const fontes = db
+      const fontes = await db
         .prepare("SELECT * FROM fontes WHERE ativa = 1 AND tipo = 'rss'")
         .all() as unknown as Fonte[];
       for (const f of fontes) {
@@ -143,7 +143,7 @@ export async function executarCicloAutomacao(forcar = false) {
   }
 
   if (cfg.checar_monitores) {
-    const monitores = db
+    const monitores = await db
       .prepare("SELECT id FROM monitores_preco WHERE ativo = 1 LIMIT 12")
       .all() as unknown as Array<{ id: string }>;
     for (const m of monitores) {
@@ -159,7 +159,7 @@ export async function executarCicloAutomacao(forcar = false) {
   }
 
   if (cfg.disparar_aprovadas) {
-    const aprovadas = db
+    const aprovadas = await db
       .prepare("SELECT id FROM ofertas WHERE status = 'aprovada' ORDER BY criado_em ASC LIMIT 3")
       .all() as unknown as Array<{ id: string }>;
     for (const o of aprovadas) {
@@ -170,7 +170,7 @@ export async function executarCicloAutomacao(forcar = false) {
   }
 
   const detalhe = notas.join(" | ") || "Ciclo concluido sem pendencias.";
-  registrarLogAutomacao({
+  await registrarLogAutomacao({
     ofertas_coletadas: ofertasColetadas,
     monitores_checados: monitoresChecados,
     alertas_disparados: alertasDisparados,

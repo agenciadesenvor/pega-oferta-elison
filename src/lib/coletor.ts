@@ -97,24 +97,24 @@ function normalizarTituloDedup(titulo: string): string {
     .trim();
 }
 
-export function jaExisteRecente(
+export async function jaExisteRecente(
   hashDedup: string,
   titulo?: string,
   urlOriginal?: string
-): boolean {
+): Promise<boolean> {
   if (hashesEmVoo.has(hashDedup)) return true;
 
-  const db = getDb();
+  const db = await getDb();
 
   // 1. Mesmo hash_dedup nunca duplica (evita reimportar itens antigos de RSS/Promobit)
-  const porHash = db
+  const porHash = await db
     .prepare("SELECT id FROM ofertas WHERE hash_dedup = ? LIMIT 1")
     .get(hashDedup) as { id: string } | undefined;
   if (porHash) return true;
 
   // 2. Mesma URL original exata nunca duplica
   if (urlOriginal && urlOriginal.length > 15 && urlOriginal !== "https://www.promobit.com.br/") {
-    const porUrl = db
+    const porUrl = await db
       .prepare("SELECT id FROM ofertas WHERE url_original = ? LIMIT 1")
       .get(urlOriginal) as { id: string } | undefined;
     if (porUrl) return true;
@@ -126,11 +126,11 @@ export function jaExisteRecente(
     if (norm.length >= 12) {
       const chaveTitulo = `t:${norm}`;
       if (hashesEmVoo.has(chaveTitulo)) return true;
-      const cfg = getConfigOperacao();
+      const cfg = await getConfigOperacao();
       const limiteIso = new Date(
         Date.now() - Math.max(24, cfg.janela_dedup_horas) * 3600 * 1000
       ).toISOString();
-      const porTitulo = db
+      const porTitulo = await db
         .prepare("SELECT id FROM ofertas WHERE LOWER(TRIM(titulo)) = ? AND criado_em >= ? LIMIT 1")
         .get(titulo.trim().toLowerCase(), limiteIso) as { id: string } | undefined;
       if (porTitulo) return true;
@@ -176,7 +176,7 @@ interface PromobitCoupon {
 }
 
 async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
-  const db = getDb();
+  const db = await getDb();
   const res: ResultadoColeta = {
     fonte_id: fonte.id,
     fonte_nome: fonte.nome,
@@ -278,7 +278,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         : "https://www.promobit.com.br/";
       const hashDedup = `promobit:${o.offerId}`;
 
-      if (jaExisteRecente(hashDedup, titulo, urlOriginal)) {
+      if (await jaExisteRecente(hashDedup, titulo, urlOriginal)) {
         res.duplicadas++;
         continue;
       }
@@ -298,7 +298,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
           : new Date().toISOString();
       const origemLabel = o.storeName ? `Promobit · ${o.storeName}` : "Promobit";
 
-      insertStmt.run(
+      await insertStmt.run(
         gerarId("ofr"),
         marca.id,
         fonte.id,
@@ -318,10 +318,10 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       );
 
       if (cupom) {
-        registrarCupomAutomatico(cupom, lojaFinal, titulo);
+        await registrarCupomAutomatico(cupom, lojaFinal, titulo);
         res.cupons = (res.cupons || 0) + 1;
       }
-      if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+      if (preco > 0) await registrarPrecoHistorico(hashDedup, preco);
       res.novas++;
       if (typeof liberarPromobit === 'function') liberarPromobit();
     }
@@ -333,11 +333,11 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       const lojaCup = mapearLojaPorDominio(c.storeDomain, c.storeName);
       const desc =
         c.couponDiscount || c.couponTitle || c.couponInstructions || `Cupom ${c.storeName || ""}`;
-      registrarCupomAutomatico(cod, lojaCup, `${c.storeName ? `${c.storeName} · ` : ""}${desc}`);
+      await registrarCupomAutomatico(cod, lojaCup, `${c.storeName ? `${c.storeName} · ` : ""}${desc}`);
       res.cupons = (res.cupons || 0) + 1;
     }
 
-    db.prepare(
+    await db.prepare(
       "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
     ).run(new Date().toISOString(), res.novas, fonte.id);
 
@@ -358,7 +358,7 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
     filtradas: 0,
     cupons: 0,
   };
-  const cfg = getConfigOperacao();
+  const cfg = await getConfigOperacao();
   const token = (cfg.awin_api_token || process.env.AWIN_API_TOKEN || "").trim();
   if (!token) {
     res.erro = "Informe seu Awin API Token na Biblioteca de Fontes para sincronizar a Awin.";
@@ -391,7 +391,7 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
     for (const it of itens) {
       const code = (it.voucher?.code || "").trim().toUpperCase();
       if (code) {
-        registrarCupomAutomatico(
+        await registrarCupomAutomatico(
           code,
           "awin",
           `${it.advertiser?.name ? `${it.advertiser.name} · ` : ""}${it.title || it.description || "Cupom Awin"}`
@@ -399,8 +399,8 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
         res.cupons = (res.cupons || 0) + 1;
       }
     }
-    const db = getDb();
-    db.prepare(
+    const db = await getDb();
+    await db.prepare(
       "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
     ).run(new Date().toISOString(), res.cupons || 0, fonte.id);
     return res;
@@ -411,7 +411,7 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
 }
 
 export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
-  const db = getDb();
+  const db = await getDb();
   const res: ResultadoColeta = {
     fonte_id: fonte.id,
     fonte_nome: fonte.nome,
@@ -426,7 +426,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     return res;
   }
 
-  const marca = db
+  const marca = await db
     .prepare("SELECT * FROM marcas WHERE id = ?")
     .get(fonte.marca_id) as Marca | undefined;
   if (!marca) {
@@ -505,7 +505,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
       }
       const hashDedup = extrairHashDedup(urlExpandida, titulo);
 
-      if (jaExisteRecente(hashDedup, titulo, urlExpandida)) {
+      if (await jaExisteRecente(hashDedup, titulo, urlExpandida)) {
         res.duplicadas++;
         continue;
       }
@@ -521,7 +521,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
           ? new Date(pubDate).toISOString()
           : new Date().toISOString();
 
-      insertStmt.run(
+      await insertStmt.run(
         gerarId("ofr"),
         marca.id,
         fonte.id,
@@ -539,13 +539,13 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
         textoCombinado.slice(0, 500),
         criadoEm
       );
-      if (cupom) registrarCupomAutomatico(cupom, lojaFinal, titulo);
-      if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+      if (cupom) await registrarCupomAutomatico(cupom, lojaFinal, titulo);
+      if (preco > 0) await registrarPrecoHistorico(hashDedup, preco);
       res.novas++;
       if (typeof liberarRss === 'function') liberarRss();
     }
 
-    db.prepare(
+    await db.prepare(
       "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
     ).run(new Date().toISOString(), res.novas, fonte.id);
 

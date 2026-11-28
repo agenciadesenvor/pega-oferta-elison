@@ -10,9 +10,9 @@ import { executarCicloAutomacao } from "@/lib/automacao";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const db = getDbV4();
-  const config = getConfigAutomacao();
-  const logs = db
+  const db = await getDbV4();
+  const config = await getConfigAutomacao();
+  const logs = await db
     .prepare("SELECT * FROM automacao_log ORDER BY criado_em DESC LIMIT 15")
     .all() as unknown as AutomacaoLog[];
   return NextResponse.json({
@@ -23,7 +23,7 @@ export async function GET() {
 
 export async function PATCH(req: Request) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const config = salvarConfigAutomacao({
+  const config = await salvarConfigAutomacao({
     ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
     intervalo_minutos:
       body.intervalo_minutos !== undefined ? Number(body.intervalo_minutos) : undefined,

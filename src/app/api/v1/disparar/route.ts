@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 
 export async function POST(req: Request) {
-  if (!autenticarApiV1(req).ok) {
+  if (!(await autenticarApiV1(req)).ok) {
     return NextResponse.json(
       { erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." },
       { status: 401 }
@@ -57,10 +57,10 @@ export async function POST(req: Request) {
   }
 
   if (Array.isArray(body.destinos) && body.destinos.length > 0) {
-    const db = getDb();
-    const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(body.oferta_id) as Oferta | undefined;
+    const db = await getDb();
+    const oferta = await db.prepare("SELECT * FROM ofertas WHERE id = ?").get(body.oferta_id) as Oferta | undefined;
     if (!oferta) return NextResponse.json({ erro: "Oferta nao encontrada." }, { status: 404 });
-    const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
+    const marca = await db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
     const msg = formatarMensagemOferta(
       oferta,
       marca?.template_mensagem || "🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n\n🛒 {{link}}"
@@ -81,7 +81,7 @@ export async function POST(req: Request) {
       resultados.push({ destino, ok: Boolean(r?.ok && d.ok), ...d });
     }
     if (resultados.some((x) => x.ok)) {
-      db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
+      await db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
         new Date().toISOString(),
         oferta.id
       );

@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { getDb, type Conexao } from "@/lib/db";
 
 export async function POST(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as { id?: string };
   if (!body.id) {
     return NextResponse.json({ erro: "ID da conexao obrigatorio." }, { status: 400 });
   }
 
-  const cnx = db.prepare("SELECT * FROM conexoes WHERE id = ?").get(body.id) as
+  const cnx = await db.prepare("SELECT * FROM conexoes WHERE id = ?").get(body.id) as
     | Conexao
     | undefined;
   if (!cnx) {
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
       const data = (await res.json()) as { ok?: boolean; result?: { username?: string }; description?: string };
       const ok = Boolean(res.ok && data.ok);
       const status = ok ? "conectada" : "erro";
-      db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(status, cnx.id);
+      await db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(status, cnx.id);
       return NextResponse.json({
         ok,
         detalhe: ok
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
         headers: { apikey: cnx.token },
       });
       const ok = res.ok;
-      db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(
+      await db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(
         ok ? "conectada" : "erro",
         cnx.id
       );
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
     if (cnx.endpoint) {
       const res = await fetch(cnx.endpoint, { method: "HEAD" }).catch(() => null);
       const ok = Boolean(res);
-      db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(
+      await db.prepare("UPDATE conexoes SET ultimo_status = ? WHERE id = ?").run(
         ok ? "conectada" : "erro",
         cnx.id
       );
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: false, detalhe: "Preencha os campos da conexao." });
   } catch (err) {
-    db.prepare("UPDATE conexoes SET ultimo_status = 'erro' WHERE id = ?").run(cnx.id);
+    await db.prepare("UPDATE conexoes SET ultimo_status = 'erro' WHERE id = ?").run(cnx.id);
     return NextResponse.json({
       ok: false,
       detalhe: err instanceof Error ? err.message : "Erro ao testar conexao.",

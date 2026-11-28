@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 
 export async function GET(req: Request) {
-  if (!autenticarApiV1(req).ok) {
+  if (!(await autenticarApiV1(req)).ok) {
     return NextResponse.json(
       { erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." },
       { status: 401 }

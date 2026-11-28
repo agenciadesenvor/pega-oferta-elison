@@ -15,9 +15,9 @@ import { getConfigOperacao, salvarConfigOperacao } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const instalado = estaInstalado();
+  const instalado = await estaInstalado();
   const usuario = await usuarioAtual();
-  const config = getConfigOperacao();
+  const config = await getConfigOperacao();
   return NextResponse.json({
     instalado,
     usuario,
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   }
 
   if (body.acao === "instalar") {
-    if (estaInstalado()) {
+    if (await estaInstalado()) {
       return NextResponse.json(
         { erro: "Já existe uma conta cadastrada. Faça login em /entrar." },
         { status: 409 }
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       );
     }
     try {
-      const usuario = criarContaInicial({
+      const usuario = await criarContaInicial({
         nome: body.nome || "Dono",
         operacao: body.operacao || "Pega Oferta",
         email: body.email,
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     if (!body.email?.trim() || !body.senha) {
       return NextResponse.json({ erro: "Informe e-mail e senha." }, { status: 400 });
     }
-    const usuario = autenticarUsuario(body.email, body.senha);
+    const usuario = await autenticarUsuario(body.email, body.senha);
     if (!usuario) {
       return NextResponse.json({ erro: "E-mail ou senha incorretos." }, { status: 401 });
     }
@@ -87,13 +87,13 @@ export async function POST(req: Request) {
     const u = await usuarioAtual();
     if (!u) {
       if (body.operacao?.trim()) {
-        salvarConfigOperacao({ nome_vitrine: body.operacao.trim() });
+        await salvarConfigOperacao({ nome_vitrine: body.operacao.trim() });
         return NextResponse.json({ ok: true, operacao: body.operacao.trim() });
       }
       return NextResponse.json({ erro: "Faça login para editar a conta." }, { status: 401 });
     }
     try {
-      const atualizado = atualizarPerfilUsuario(u.id, {
+      const atualizado = await atualizarPerfilUsuario(u.id, {
         nome: body.nome,
         operacao: body.operacao,
         email: body.email,
@@ -115,7 +115,7 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    const ok = atualizarSenhaUsuario(u.id, body.senha_atual, body.nova_senha);
+    const ok = await atualizarSenhaUsuario(u.id, body.senha_atual, body.nova_senha);
     if (!ok) {
       return NextResponse.json({ erro: "Senha atual incorreta." }, { status: 400 });
     }
@@ -123,7 +123,7 @@ export async function POST(req: Request) {
   }
 
   if (body.acao === "resetar_conta") {
-    resetarContaLocal();
+    await resetarContaLocal();
     await limparSessaoCookie();
     return NextResponse.json({ ok: true });
   }

@@ -40,25 +40,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ ignorado: true, motivo: "Mensagem nao e pedido de alerta" });
   }
 
-  const db = getDbV3();
+  const db = await getDbV3();
   const agora = new Date().toISOString();
   const nome = (body.nome || "").trim() || `Lead ${telefone.slice(-4)}`;
 
-  const existente = db
+  const existente = await db
     .prepare("SELECT id FROM crm_contatos WHERE telefone = ? LIMIT 1")
     .get(telefone) as { id: string } | undefined;
 
   let contatoId: string;
   if (existente) {
     contatoId = existente.id;
-    db.prepare(`
+    await db.prepare(`
       UPDATE crm_contatos
       SET desejo_produto = ?, desejo_preco_max = ?, status = 'ativo', notas = ?
       WHERE id = ?
     `).run(desejo.produto, desejo.precoMax, `Capturado via WhatsApp: "${texto.slice(0, 120)}"`, contatoId);
   } else {
     contatoId = gerarId("crm");
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO crm_contatos (id, nome, telefone, tags, desejo_produto, desejo_preco_max, status, notas, criado_em)
       VALUES (?, ?, ?, 'whatsapp, auto', ?, ?, 'ativo', ?, ?)
     `).run(
@@ -73,7 +73,7 @@ export async function POST(req: Request) {
   }
 
   // Checa se ja existe oferta no catalogo que bate com esse desejo
-  const ofertas = db
+  const ofertas = await db
     .prepare("SELECT * FROM ofertas WHERE status != 'descartada' ORDER BY criado_em DESC LIMIT 50")
     .all() as unknown as Oferta[];
   const termo = desejo.produto.toLowerCase();

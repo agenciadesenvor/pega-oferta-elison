@@ -6,20 +6,20 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as { ativa?: boolean; url?: string; nome?: string };
 
   if (typeof body.ativa === "boolean") {
-    db.prepare("UPDATE fontes SET ativa = ? WHERE id = ?").run(body.ativa ? 1 : 0, id);
+    await db.prepare("UPDATE fontes SET ativa = ? WHERE id = ?").run(body.ativa ? 1 : 0, id);
   }
   if (typeof body.url === "string") {
-    db.prepare("UPDATE fontes SET url = ? WHERE id = ?").run(body.url.trim(), id);
+    await db.prepare("UPDATE fontes SET url = ? WHERE id = ?").run(body.url.trim(), id);
   }
   if (typeof body.nome === "string") {
-    db.prepare("UPDATE fontes SET nome = ? WHERE id = ?").run(body.nome.trim(), id);
+    await db.prepare("UPDATE fontes SET nome = ? WHERE id = ?").run(body.nome.trim(), id);
   }
 
-  const fonte = db.prepare("SELECT * FROM fontes WHERE id = ?").get(id);
+  const fonte = await db.prepare("SELECT * FROM fontes WHERE id = ?").get(id);
   return NextResponse.json({ fonte });
 }
 
@@ -28,7 +28,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
-  db.prepare("DELETE FROM fontes WHERE id = ?").run(id);
+  const db = await getDb();
+  await db.prepare("DELETE FROM fontes WHERE id = ?").run(id);
   return NextResponse.json({ ok: true });
 }

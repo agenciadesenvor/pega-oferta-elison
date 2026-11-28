@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { gerarId, getDb, salvarConfigOperacao } from "./db";
+import type { Db } from "./sql";
 
 export interface Usuario {
   id: string;
@@ -11,25 +12,35 @@ export interface Usuario {
 }
 
 const COOKIE_NOME = "po_sessao";
-let authInit = false;
 
-function getSecret(): string {
-  const db = getDb();
-  const row = db
+async function getSecret(): Promise<string> {
+  const db = await getDb();
+  const row = await db
     .prepare("SELECT valor FROM configuracoes WHERE chave = 'auth_secret'")
     .get() as { valor: string } | undefined;
   if (row?.valor) return row.valor;
   const novo = crypto.randomBytes(32).toString("hex");
-  db.prepare(
+  await db.prepare(
     "INSERT INTO configuracoes (chave, valor) VALUES ('auth_secret', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
   ).run(novo);
   return novo;
 }
 
-export function getDbAuth() {
-  const db = getDb();
-  if (!authInit) {
-    db.exec(`
+let iniciandoAuth: Promise<Db> | null = null;
+
+export function getDbAuth(): Promise<Db> {
+  if (!iniciandoAuth) {
+    iniciandoAuth = iniciarAuth().catch((err) => {
+      iniciandoAuth = null;
+      throw err;
+    });
+  }
+  return iniciandoAuth;
+}
+
+async function iniciarAuth(): Promise<Db> {
+  const db = await getDb();
+  await db.exec(`
       CREATE TABLE IF NOT EXISTS usuarios (
         id TEXT PRIMARY KEY,
         nome TEXT NOT NULL,
@@ -39,8 +50,6 @@ export function getDbAuth() {
         criado_em TEXT NOT NULL
       );
     `);
-    authInit = true;
-  }
   return db;
 }
 
@@ -60,16 +69,16 @@ function conferirSenha(senha: string, armazenado: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function assinarSessao(userId: string): string {
+async function assinarSessao(userId: string): Promise<string> {
   const payload = Buffer.from(JSON.stringify({ uid: userId, iat: Date.now() })).toString("base64url");
-  const sig = crypto.createHmac("sha256", getSecret()).update(payload).digest("base64url");
+  const sig = crypto.createHmac("sha256", await getSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
-function lerTokenSessao(valor: string): string | null {
+async function lerTokenSessao(valor: string): Promise<string | null> {
   const [payload, sig] = valor.split(".");
   if (!payload || !sig) return null;
-  const esperado = crypto.createHmac("sha256", getSecret()).update(payload).digest("base64url");
+  const esperado = crypto.createHmac("sha256", await getSecret()).update(payload).digest("base64url");
   const a = Buffer.from(sig);
   const b = Buffer.from(esperado);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -81,36 +90,36 @@ function lerTokenSessao(valor: string): string | null {
   }
 }
 
-export function estaInstalado(): boolean {
-  const db = getDbAuth();
-  const row = db.prepare("SELECT COUNT(*) as total FROM usuarios").get() as { total: number };
+export async function estaInstalado(): Promise<boolean> {
+  const db = await getDbAuth();
+  const row = await db.prepare("SELECT COUNT(*) as total FROM usuarios").get() as { total: number };
   return row.total > 0;
 }
 
-export function criarContaInicial(dados: {
+export async function criarContaInicial(dados: {
   nome: string;
   operacao: string;
   email: string;
   senha: string;
-}): Usuario {
-  const db = getDbAuth();
+}): Promise<Usuario> {
+  const db = await getDbAuth();
   const id = gerarId("usr");
   const email = dados.email.trim().toLowerCase();
   const operacao = dados.operacao.trim() || "Pega Oferta";
   const nome = dados.nome.trim() || "Dono";
   const criadoEm = new Date().toISOString();
 
-  db.prepare(
+  await db.prepare(
     "INSERT INTO usuarios (id, nome, operacao, email, senha_hash, criado_em) VALUES (?, ?, ?, ?, ?, ?)"
   ).run(id, nome, operacao, email, hashSenha(dados.senha), criadoEm);
 
-  salvarConfigOperacao({ nome_vitrine: operacao });
+  await salvarConfigOperacao({ nome_vitrine: operacao });
   return { id, nome, operacao, email, criado_em: criadoEm };
 }
 
-export function autenticarUsuario(email: string, senha: string): Usuario | null {
-  const db = getDbAuth();
-  const row = db
+export async function autenticarUsuario(email: string, senha: string): Promise<Usuario | null> {
+  const db = await getDbAuth();
+  const row = await db
     .prepare("SELECT * FROM usuarios WHERE email = ? LIMIT 1")
     .get(email.trim().toLowerCase()) as
     | (Usuario & { senha_hash: string })
@@ -126,12 +135,12 @@ export function autenticarUsuario(email: string, senha: string): Usuario | null 
   };
 }
 
-export function atualizarPerfilUsuario(
+export async function atualizarPerfilUsuario(
   userId: string,
   dados: { nome?: string; operacao?: string; email?: string }
-): Usuario | null {
-  const db = getDbAuth();
-  const atual = db
+): Promise<Usuario | null> {
+  const db = await getDbAuth();
+  const atual = await db
     .prepare("SELECT id, nome, operacao, email, criado_em FROM usuarios WHERE id = ? LIMIT 1")
     .get(userId) as Usuario | undefined;
   if (!atual) return null;
@@ -140,34 +149,34 @@ export function atualizarPerfilUsuario(
   const operacao = dados.operacao?.trim() || atual.operacao;
   const email = dados.email?.trim().toLowerCase() || atual.email;
 
-  db.prepare("UPDATE usuarios SET nome = ?, operacao = ?, email = ? WHERE id = ?").run(
+  await db.prepare("UPDATE usuarios SET nome = ?, operacao = ?, email = ? WHERE id = ?").run(
     nome,
     operacao,
     email,
     userId
   );
-  salvarConfigOperacao({ nome_vitrine: operacao });
+  await salvarConfigOperacao({ nome_vitrine: operacao });
   return { ...atual, nome, operacao, email };
 }
 
-export function atualizarSenhaUsuario(userId: string, senhaAtual: string, novaSenha: string): boolean {
-  const db = getDbAuth();
-  const row = db
+export async function atualizarSenhaUsuario(userId: string, senhaAtual: string, novaSenha: string): Promise<boolean> {
+  const db = await getDbAuth();
+  const row = await db
     .prepare("SELECT senha_hash FROM usuarios WHERE id = ? LIMIT 1")
     .get(userId) as { senha_hash: string } | undefined;
   if (!row || !conferirSenha(senhaAtual, row.senha_hash)) return false;
-  db.prepare("UPDATE usuarios SET senha_hash = ? WHERE id = ?").run(hashSenha(novaSenha), userId);
+  await db.prepare("UPDATE usuarios SET senha_hash = ? WHERE id = ?").run(hashSenha(novaSenha), userId);
   return true;
 }
 
-export function resetarContaLocal() {
-  const db = getDbAuth();
-  db.prepare("DELETE FROM usuarios").run();
+export async function resetarContaLocal() {
+  const db = await getDbAuth();
+  await db.prepare("DELETE FROM usuarios").run();
 }
 
 export async function definirSessaoCookie(userId: string) {
   const jar = await cookies();
-  jar.set(COOKIE_NOME, assinarSessao(userId), {
+  jar.set(COOKIE_NOME, await assinarSessao(userId), {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
@@ -184,10 +193,10 @@ export async function usuarioAtual(): Promise<Usuario | null> {
   const jar = await cookies();
   const valor = jar.get(COOKIE_NOME)?.value;
   if (!valor) return null;
-  const uid = lerTokenSessao(valor);
+  const uid = await lerTokenSessao(valor);
   if (!uid) return null;
-  const db = getDbAuth();
-  const row = db
+  const db = await getDbAuth();
+  const row = await db
     .prepare("SELECT id, nome, operacao, email, criado_em FROM usuarios WHERE id = ? LIMIT 1")
     .get(uid) as Usuario | undefined;
   return row || null;

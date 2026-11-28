@@ -3,15 +3,15 @@ import { NextResponse } from "next/server";
 import { getDb, gerarId, type Marca } from "@/lib/db";
 
 export async function GET() {
-  const db = getDb();
-  const marcas = db
+  const db = await getDb();
+  const marcas = await db
     .prepare("SELECT * FROM marcas ORDER BY criado_em ASC")
     .all() as unknown as Marca[];
   return NextResponse.json({ marcas });
 }
 
 export async function POST(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as Partial<Marca>;
   if (!body.nome?.trim()) {
     return NextResponse.json({ erro: "Nome da marca obrigatorio." }, { status: 400 });
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     body.template_mensagem ||
     "*{{titulo}}*\n\n{{bloco_preco}}\n{{bloco_cupom}}\nLoja: {{loja}}\nPegar oferta: {{link}}";
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO marcas (
       id, nome, slug, nichos, palavras_bloqueadas, preco_min, preco_max,
       amazon_tag, shopee_id, mercadolivre_tag, aliexpress_id, awin_id,
@@ -53,6 +53,6 @@ export async function POST(req: Request) {
     new Date().toISOString()
   );
 
-  const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(id);
+  const marca = await db.prepare("SELECT * FROM marcas WHERE id = ?").get(id);
   return NextResponse.json({ marca }, { status: 201 });
 }

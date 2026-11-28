@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 
 export async function GET(req: Request) {
-  const auth = autenticarApiV1(req);
+  const auth = await autenticarApiV1(req);
   if (!auth.ok) {
     return NextResponse.json(
       { erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." },
@@ -16,14 +16,14 @@ export async function GET(req: Request) {
     );
   }
 
-  const db = getDb();
-  const totalOfertas = (db.prepare("SELECT COUNT(*) as total FROM ofertas").get() as { total: number }).total;
+  const db = await getDb();
+  const totalOfertas = (await db.prepare("SELECT COUNT(*) as total FROM ofertas").get() as { total: number }).total;
   const pendentes = (
-    db.prepare("SELECT COUNT(*) as total FROM ofertas WHERE status IN ('nova', 'aprovada')").get() as {
+    await db.prepare("SELECT COUNT(*) as total FROM ofertas WHERE status IN ('nova', 'aprovada')").get() as {
       total: number;
     }
   ).total;
-  const automacao = getConfigAutomacao();
+  const automacao = await getConfigAutomacao();
 
   let whatsapp: Record<string, unknown> = { online: false, instancias: [] };
   try {

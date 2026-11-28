@@ -4,7 +4,7 @@ import { parsearTextoOferta } from "@/lib/parser";
 import { jaExisteRecente } from "@/lib/coletor";
 
 export async function POST(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as { texto?: string; marca_id?: string };
   if (!body.texto || !body.texto.trim()) {
     return NextResponse.json({ erro: "Informe um texto ou link." }, { status: 400 });
@@ -12,8 +12,8 @@ export async function POST(req: Request) {
 
   const marca = (
     body.marca_id
-      ? db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
-      : db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
+      ? await db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
+      : await db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
   ) as Marca | undefined;
 
   if (!marca) {
@@ -21,6 +21,6 @@ export async function POST(req: Request) {
   }
 
   const parseada = await parsearTextoOferta(body.texto, marca);
-  const duplicada = jaExisteRecente(parseada.hash_dedup);
+  const duplicada = await jaExisteRecente(parseada.hash_dedup);
   return NextResponse.json({ parseada, duplicada });
 }

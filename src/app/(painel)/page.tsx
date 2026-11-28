@@ -56,19 +56,19 @@ function tempoRelativo(iso: string): string {
 }
 
 export default async function InicioPage() {
-  const db = getDb();
-  const dbV3 = getDbV3();
-  const dbV4 = getDbV4();
-  const config = getConfigOperacao();
+  const db = await getDb();
+  const dbV3 = await getDbV3();
+  const dbV4 = await getDbV4();
+  const config = await getConfigOperacao();
 
-  const ofertas = db
+  const ofertas = await db
     .prepare(
       "SELECT * FROM ofertas WHERE exemplo = 0 AND status != 'descartada' ORDER BY criado_em DESC LIMIT 100"
     )
     .all() as unknown as Oferta[];
-  const fontes = db.prepare("SELECT * FROM fontes").all() as unknown as Fonte[];
-  const marcas = db.prepare("SELECT * FROM marcas").all() as unknown as Marca[];
-  const conexoes = db
+  const fontes = await db.prepare("SELECT * FROM fontes").all() as unknown as Fonte[];
+  const marcas = await db.prepare("SELECT * FROM marcas").all() as unknown as Marca[];
+  const conexoes = await db
     .prepare("SELECT * FROM conexoes WHERE ativa = 1")
     .all() as unknown as Conexao[];
 
@@ -77,7 +77,7 @@ export default async function InicioPage() {
   const inicioHojeIso = inicioHoje.toISOString();
 
   const enviosHoje = (
-    db
+    await db
       .prepare(
         "SELECT COUNT(*) as total FROM envios WHERE status IN ('enviado', 'simulado') AND criado_em >= ?"
       )
@@ -90,7 +90,7 @@ export default async function InicioPage() {
   const fontesAtivas = fontes.filter((f) => f.ativa === 1).length;
 
   // Pedidos VIP com oferta compatível
-  const contatos = dbV3
+  const contatos = await dbV3
     .prepare("SELECT * FROM crm_contatos WHERE status != 'converteu'")
     .all() as unknown as CrmContato[];
   const desejosMatch = contatos.filter((c) => {
@@ -105,7 +105,7 @@ export default async function InicioPage() {
 
   // Monitores de preço que atingiram alvo
   const monitoresAtingidos = (
-    dbV4
+    await dbV4
       .prepare("SELECT COUNT(*) as total FROM monitores_preco WHERE status = 'alvo_atingido'")
       .get() as { total: number }
   ).total;

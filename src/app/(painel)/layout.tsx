@@ -14,37 +14,37 @@ export default async function PainelLayout({
   children: React.ReactNode;
 }) {
   // Sem conta criada ainda: primeiro instala (cria conta, WhatsApp, tags, fontes)
-  if (!estaInstalado()) {
+  if (!await estaInstalado()) {
     redirect("/instalar");
   }
   if (!(await usuarioAtual())) {
     redirect("/entrar");
   }
-  const db = getDb();
-  const dbV3 = getDbV3();
-  const dbV4 = getDbV4();
-  const monitoresAtingidos = (dbV4.prepare("SELECT COUNT(*) as total FROM monitores_preco WHERE status = 'alvo_atingido'").get() as { total: number }).total;
-  const config = getConfigOperacao();
+  const db = await getDb();
+  const dbV3 = await getDbV3();
+  const dbV4 = await getDbV4();
+  const monitoresAtingidos = (await dbV4.prepare("SELECT COUNT(*) as total FROM monitores_preco WHERE status = 'alvo_atingido'").get() as { total: number }).total;
+  const config = await getConfigOperacao();
 
   const pendentes = (
-    db
+    await db
       .prepare("SELECT COUNT(*) as total FROM ofertas WHERE status IN ('nova', 'aprovada') AND exemplo = 0")
       .get() as { total: number }
   ).total;
 
-  const conexoes = db
+  const conexoes = await db
     .prepare("SELECT * FROM conexoes WHERE ativa = 1")
     .all() as unknown as Conexao[];
 
   const fontesAtivas = (
-    db.prepare("SELECT * FROM fontes WHERE ativa = 1").all() as unknown as Fonte[]
+    await db.prepare("SELECT * FROM fontes WHERE ativa = 1").all() as unknown as Fonte[]
   ).length;
 
-  const ofertasAtivas = db
+  const ofertasAtivas = await db
     .prepare("SELECT * FROM ofertas WHERE status IN ('nova', 'aprovada', 'enviada') LIMIT 100")
     .all() as unknown as Oferta[];
 
-  const contatos = dbV3
+  const contatos = await dbV3
     .prepare("SELECT * FROM crm_contatos WHERE status != 'converteu'")
     .all() as unknown as CrmContato[];
 
@@ -74,7 +74,7 @@ export default async function PainelLayout({
     /* offline */
   }
 
-  const marcaPrincipal = db
+  const marcaPrincipal = await db
     .prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1")
     .get() as unknown as Marca | undefined;
   const temTagReal = Boolean(

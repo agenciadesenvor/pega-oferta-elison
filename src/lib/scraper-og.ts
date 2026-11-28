@@ -118,27 +118,27 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
   }
 }
 
-export function registrarCupomAutomatico(
+export async function registrarCupomAutomatico(
   codigo: string,
   loja: string,
   tituloOferta: string
 ) {
   const limpo = codigo.trim().toUpperCase();
   if (!limpo || limpo.length < 4) return;
-  const db = getDbV3();
+  const db = await getDbV3();
 
-  const existe = db
+  const existe = await db
     .prepare("SELECT id FROM cupons WHERE codigo = ? AND loja = ? LIMIT 1")
     .get(limpo, loja) as { id: string } | undefined;
 
   if (existe) {
-    db.prepare("UPDATE cupons SET status = 'ativo', reportes_expirado = 0 WHERE id = ?").run(
+    await db.prepare("UPDATE cupons SET status = 'ativo', reportes_expirado = 0 WHERE id = ?").run(
       existe.id
     );
     return;
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO cupons (id, codigo, loja, descricao, valor_minimo, status, reportes_expirado, validade, criado_em)
     VALUES (?, ?, ?, ?, 0, 'ativo', 0, '', ?)
   `).run(

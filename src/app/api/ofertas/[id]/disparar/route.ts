@@ -26,14 +26,14 @@ export async function POST(
 
   // Disparo direto para grupos escolhidos do WhatsApp (com foto do produto)
   if (destinos.length > 0) {
-    const db = getDb();
-    const oferta = db
+    const db = await getDb();
+    const oferta = await db
       .prepare("SELECT * FROM ofertas WHERE id = ?")
       .get(id) as Oferta | undefined;
     if (!oferta) {
       return NextResponse.json({ ok: false, erro: "Oferta nao encontrada." }, { status: 404 });
     }
-    const marca = db
+    const marca = await db
       .prepare("SELECT * FROM marcas WHERE id = ?")
       .get(oferta.marca_id) as Marca | undefined;
 
@@ -71,7 +71,7 @@ export async function POST(
         const ok = Boolean(res.ok && d.ok);
         resultados.push({ destino, ok, erro: d.erro });
 
-        db.prepare(
+        await db.prepare(
           "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'whatsapp_baileys', ?, ?, ?, ?, ?)"
         ).run(
           gerarId("env"),
@@ -94,7 +94,7 @@ export async function POST(
 
     const enviados = resultados.filter((r) => r.ok && !r.ignorado_duplicado).length;
     if (enviados > 0) {
-      db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
+      await db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
         new Date().toISOString(),
         oferta.id
       );

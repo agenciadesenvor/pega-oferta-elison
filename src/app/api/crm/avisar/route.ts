@@ -32,8 +32,8 @@ export async function POST(req: Request) {
     }
 
     if (body.contato_id) {
-      const db = getDbV3();
-      db.prepare("UPDATE crm_contatos SET status = 'avisado' WHERE id = ?").run(body.contato_id);
+      const db = await getDbV3();
+      await db.prepare("UPDATE crm_contatos SET status = 'avisado' WHERE id = ?").run(body.contato_id);
     }
 
     return NextResponse.json({ ok: true });

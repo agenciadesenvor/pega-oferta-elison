@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import fs from "node:fs";
-import path from "node:path";
 import crypto from "node:crypto";
+import { abrirBanco, type Db } from "./sql";
 
 export interface Marca {
   id: string;
@@ -114,22 +112,23 @@ const DEFAULT_CONFIG: ConfigOperacao = {
   awin_api_token: "",
 };
 
-let dbInstance: DatabaseSync | null = null;
+let iniciando: Promise<Db> | null = null;
 
-export function getDb(): DatabaseSync {
-  if (dbInstance) return dbInstance;
-
-  const dadosDir = path.join(process.cwd(), "dados");
-  if (!fs.existsSync(dadosDir)) {
-    fs.mkdirSync(dadosDir, { recursive: true });
+/** Abre o banco e garante as tabelas base. Sempre use: const db = await getDb(); */
+export function getDb(): Promise<Db> {
+  if (!iniciando) {
+    iniciando = iniciarBanco().catch((err) => {
+      iniciando = null; // tenta de novo na proxima chamada
+      throw err;
+    });
   }
+  return iniciando;
+}
 
-  const dbPath = path.join(dadosDir, "pega-oferta.db");
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA journal_mode = WAL;");
-  db.exec("PRAGMA foreign_keys = ON;");
+async function iniciarBanco(): Promise<Db> {
+  const db = abrirBanco();
 
-  db.exec(`
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS marcas (
       id TEXT PRIMARY KEY,
       nome TEXT NOT NULL,
@@ -219,9 +218,8 @@ export function getDb(): DatabaseSync {
     );
   `);
 
-  seedInitialData(db);
-  limparDemosEDuplicadas(db);
-  dbInstance = db;
+  await seedInitialData(db);
+  await limparDemosEDuplicadas(db);
   return db;
 }
 
@@ -229,9 +227,9 @@ export function gerarId(prefixo: string): string {
   return `${prefixo}_${crypto.randomBytes(5).toString("hex")}`;
 }
 
-export function getConfigOperacao(): ConfigOperacao {
-  const db = getDb();
-  const rows = db.prepare("SELECT chave, valor FROM configuracoes").all() as Array<{
+export async function getConfigOperacao(): Promise<ConfigOperacao> {
+  const db = await getDb();
+  const rows = await db.prepare("SELECT chave, valor FROM configuracoes").all() as Array<{
     chave: string;
     valor: string;
   }>;
@@ -254,33 +252,33 @@ export function getConfigOperacao(): ConfigOperacao {
   };
 }
 
-export function salvarConfigOperacao(parcial: Partial<ConfigOperacao>): ConfigOperacao {
-  const db = getDb();
-  const atual = getConfigOperacao();
+export async function salvarConfigOperacao(parcial: Partial<ConfigOperacao>): Promise<ConfigOperacao> {
+  const db = await getDb();
+  const atual = await getConfigOperacao();
   const proximo: ConfigOperacao = { ...atual, ...parcial };
   const stmt = db.prepare(
     "INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
   );
   for (const [k, v] of Object.entries(proximo)) {
-    stmt.run(k, String(v));
+    await stmt.run(k, String(v));
   }
   return proximo;
 }
 
-export function expirarOfertasAntigas(): number {
-  const cfg = getConfigOperacao();
+export async function expirarOfertasAntigas(): Promise<number> {
+  const cfg = await getConfigOperacao();
   const horas = Number(cfg.expirar_ofertas_horas) || 0;
   if (horas <= 0) return 0;
-  const db = getDb();
+  const db = await getDb();
   const limiteIso = new Date(Date.now() - horas * 3600 * 1000).toISOString();
-  const r = db
+  const r = await db
     .prepare(
       "UPDATE ofertas SET status = 'descartada' WHERE status IN ('nova', 'aprovada') AND criado_em < ?"
     )
     .run(limiteIso);
   // Remove definitivamente descartadas com mais de 7 dias para manter o banco leve
   const seteDias = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
-  db.prepare("DELETE FROM ofertas WHERE status = 'descartada' AND criado_em < ?").run(seteDias);
+  await db.prepare("DELETE FROM ofertas WHERE status = 'descartada' AND criado_em < ?").run(seteDias);
   return Number(r.changes || 0);
 }
 
@@ -288,16 +286,16 @@ export function expirarOfertasAntigas(): number {
  * Instalacao limpa: tira os dados de demonstracao antigos (ofertas, envios e
  * conexao ficticia) e junta fontes repetidas (mesma URL) numa so.
  */
-function limparDemosEDuplicadas(db: DatabaseSync) {
+async function limparDemosEDuplicadas(db: Db) {
   try {
-    db.prepare("DELETE FROM envios WHERE id LIKE 'env_demo%' OR oferta_id IN (SELECT id FROM ofertas WHERE exemplo = 1)").run();
-    db.prepare("DELETE FROM ofertas WHERE exemplo = 1 OR id LIKE 'ofr_demo%'").run();
-    db.prepare("DELETE FROM conexoes WHERE id = 'cnx_telegram_demo' AND (token IS NULL OR token = '')").run();
-    db.prepare(
+    await db.prepare("DELETE FROM envios WHERE id LIKE 'env_demo%' OR oferta_id IN (SELECT id FROM ofertas WHERE exemplo = 1)").run();
+    await db.prepare("DELETE FROM ofertas WHERE exemplo = 1 OR id LIKE 'ofr_demo%'").run();
+    await db.prepare("DELETE FROM conexoes WHERE id = 'cnx_telegram_demo' AND (token IS NULL OR token = '')").run();
+    await db.prepare(
       "UPDATE marcas SET amazon_tag = CASE WHEN amazon_tag = 'suatag-20' THEN '' ELSE amazon_tag END, shopee_id = CASE WHEN shopee_id = 'seu_id_shopee' THEN '' ELSE shopee_id END, mercadolivre_tag = CASE WHEN mercadolivre_tag = 'sua_tag_ml' THEN '' ELSE mercadolivre_tag END"
     ).run();
 
-    const fontes = db
+    const fontes = await db
       .prepare("SELECT id, url, ativa FROM fontes WHERE url != '' ORDER BY criado_em ASC, id ASC")
       .all() as Array<{ id: string; url: string; ativa: number }>;
     const manter = new Map<string, { id: string; ativa: number }>();
@@ -308,12 +306,12 @@ function limparDemosEDuplicadas(db: DatabaseSync) {
         manter.set(chave, { id: f.id, ativa: f.ativa });
         continue;
       }
-      db.prepare("UPDATE ofertas SET fonte_id = ? WHERE fonte_id = ?").run(ficou.id, f.id);
+      await db.prepare("UPDATE ofertas SET fonte_id = ? WHERE fonte_id = ?").run(ficou.id, f.id);
       if (f.ativa === 1 && ficou.ativa !== 1) {
-        db.prepare("UPDATE fontes SET ativa = 1 WHERE id = ?").run(ficou.id);
+        await db.prepare("UPDATE fontes SET ativa = 1 WHERE id = ?").run(ficou.id);
         ficou.ativa = 1;
       }
-      db.prepare("DELETE FROM fontes WHERE id = ?").run(f.id);
+      await db.prepare("DELETE FROM fontes WHERE id = ?").run(f.id);
     }
   } catch {
     /* banco antigo sem alguma coluna: segue */
@@ -330,21 +328,21 @@ export function normalizarUrlFonte(url: string): string {
     .replace(/\/+$/, "");
 }
 
-function seedInitialData(db: DatabaseSync) {
+async function seedInitialData(db: Db) {
   // Migra feed antigo do Gatry (hoje SPA sem XML) para Promobit real em bancos existentes
   try {
-    db.prepare(
+    await db.prepare(
       "UPDATE fontes SET nome = 'Promobit · Ofertas & Cupons ao vivo', url = 'https://www.promobit.com.br/', intervalo_min = 10, ativa = 1 WHERE url LIKE '%gatry.com/feed%'"
     ).run();
-    const temPromobitCupons = db
+    const temPromobitCupons = await db
       .prepare("SELECT id FROM fontes WHERE url LIKE '%promobit.com.br/cupons%' LIMIT 1")
       .get() as { id: string } | undefined;
-    const marca = db
+    const marca = await db
       .prepare("SELECT id FROM marcas ORDER BY criado_em ASC LIMIT 1")
       .get() as { id: string } | undefined;
     if (!temPromobitCupons && marca?.id) {
-      db.prepare(
-        "INSERT INTO fontes (id, nome, tipo, url, loja_padrao, marca_id, ativa, intervalo_min, ultima_coleta, total_coletadas, criado_em) VALUES (?, ?, 'rss', ?, 'outra', ?, 1, 15, NULL, 0, ?)"
+      await db.prepare(
+        "INSERT OR IGNORE INTO fontes (id, nome, tipo, url, loja_padrao, marca_id, ativa, intervalo_min, ultima_coleta, total_coletadas, criado_em) VALUES (?, ?, 'rss', ?, 'outra', ?, 1, 15, NULL, 0, ?)"
       ).run(
         "fnt_promobit_cupons",
         "Promobit · Central de Cupons",
@@ -357,7 +355,7 @@ function seedInitialData(db: DatabaseSync) {
     /* ignora */
   }
 
-  const count = db.prepare("SELECT COUNT(*) as total FROM marcas").get() as { total: number };
+  const count = await db.prepare("SELECT COUNT(*) as total FROM marcas").get() as { total: number };
   if (count.total > 0) return;
 
   const agora = new Date().toISOString();
@@ -371,8 +369,8 @@ function seedInitialData(db: DatabaseSync) {
     "Pegar oferta: {{link}}",
   ].join("\n");
 
-  db.prepare(`
-    INSERT INTO marcas (
+  await db.prepare(`
+    INSERT OR IGNORE INTO marcas (
       id, nome, slug, nichos, palavras_bloqueadas, preco_min, preco_max,
       amazon_tag, shopee_id, mercadolivre_tag, aliexpress_id, awin_id,
       template_mensagem, ativa, criado_em
@@ -397,11 +395,11 @@ function seedInitialData(db: DatabaseSync) {
 
   // Fontes iniciais prontas para testar
   const fontesStmt = db.prepare(`
-    INSERT INTO fontes (id, nome, tipo, url, loja_padrao, marca_id, ativa, intervalo_min, ultima_coleta, total_coletadas, criado_em)
+    INSERT OR IGNORE INTO fontes (id, nome, tipo, url, loja_padrao, marca_id, ativa, intervalo_min, ultima_coleta, total_coletadas, criado_em)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  fontesStmt.run(
+  await fontesStmt.run(
     "fnt_promobit",
     "Promobit · Ofertas & Cupons ao vivo",
     "rss",
@@ -415,7 +413,7 @@ function seedInitialData(db: DatabaseSync) {
     agora
   );
 
-  fontesStmt.run(
+  await fontesStmt.run(
     "fnt_manual",
     "Cola Rapida / Espelhamento",
     "espelho",
@@ -432,6 +430,6 @@ function seedInitialData(db: DatabaseSync) {
   // Salvar config padrao
   const cfgStmt = db.prepare("INSERT OR IGNORE INTO configuracoes (chave, valor) VALUES (?, ?)");
   for (const [k, v] of Object.entries(DEFAULT_CONFIG)) {
-    cfgStmt.run(k, String(v));
+    await cfgStmt.run(k, String(v));
   }
 }

@@ -71,9 +71,9 @@ export function salvarPadraoCupom(proximo: PadraoCupom): void {
   fs.writeFileSync(caminhoPadraoCupom(), JSON.stringify(proximo, null, 2), "utf8");
 }
 
-export function resolverLinksLojasComAfiliado(padrao: PadraoCupom): Record<string, string> {
-  const db = getDb();
-  const marca = db
+export async function resolverLinksLojasComAfiliado(padrao: PadraoCupom): Promise<Record<string, string>> {
+  const db = await getDb();
+  const marca = await db
     .prepare("SELECT * FROM marcas WHERE ativa = 1 ORDER BY criado_em ASC LIMIT 1")
     .get() as unknown as Marca | undefined;
 

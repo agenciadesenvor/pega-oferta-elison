@@ -1,4 +1,5 @@
 import { getDb, gerarId } from "./db";
+import type { Db } from "./sql";
 
 export interface GrupoCascata {
   id: string;
@@ -38,13 +39,22 @@ export interface Cupom {
   criado_em: string;
 }
 
-let inicializadoV3 = false;
+let iniciandoV3: Promise<Db> | null = null;
 
-export function getDbV3() {
-  const db = getDb();
-  if (inicializadoV3) return db;
+export function getDbV3(): Promise<Db> {
+  if (!iniciandoV3) {
+    iniciandoV3 = iniciarV3().catch((err) => {
+      iniciandoV3 = null;
+      throw err;
+    });
+  }
+  return iniciandoV3;
+}
 
-  db.exec(`
+async function iniciarV3(): Promise<Db> {
+  const db = await getDb();
+
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS grupos_cascata (
       id TEXT PRIMARY KEY,
       campanha_slug TEXT NOT NULL,
@@ -100,36 +110,35 @@ export function getDbV3() {
     CREATE INDEX IF NOT EXISTS idx_hist_hash ON historico_precos(hash_dedup);
   `);
 
-  seedV3(db);
-  inicializadoV3 = true;
+  await seedV3(db);
   return db;
 }
 
-function seedV3(db: ReturnType<typeof getDb>) {
+async function seedV3(db: Db) {
 
   // Remove grupos ficticios de demonstracao que confundiam a lista de Meus Grupos
-  db.prepare("DELETE FROM grupos_cascata WHERE id LIKE 'grp_demo%'").run();
+  await db.prepare("DELETE FROM grupos_cascata WHERE id LIKE 'grp_demo%'").run();
 
   // Instalacao limpa: nada de contatos, cupons ou historico ficticios
-  db.prepare("DELETE FROM crm_contatos WHERE id LIKE 'crm_demo%'").run();
-  db.prepare("DELETE FROM cupons WHERE id LIKE 'cup_demo%'").run();
-  db.prepare(
+  await db.prepare("DELETE FROM crm_contatos WHERE id LIKE 'crm_demo%'").run();
+  await db.prepare("DELETE FROM cupons WHERE id LIKE 'cup_demo%'").run();
+  await db.prepare(
     "DELETE FROM historico_precos WHERE hash_dedup IN ('amazon:B0BBWH1R8H', 'mercadolivre:MLB22699234') AND preco IN (429.9, 349.9, 339.0, 279.0)"
   ).run();
 }
 
-export function registrarPrecoHistorico(hashDedup: string, preco: number) {
+export async function registrarPrecoHistorico(hashDedup: string, preco: number) {
   if (!hashDedup || preco <= 0) return;
-  const db = getDbV3();
-  db.prepare(
+  const db = await getDbV3();
+  await db.prepare(
     "INSERT INTO historico_precos (id, hash_dedup, preco, criado_em) VALUES (?, ?, ?, ?)"
   ).run(gerarId("hst"), hashDedup, preco, new Date().toISOString());
 }
 
-export function isMenorPrecoHistorico(hashDedup: string, precoAtual: number): boolean {
+export async function isMenorPrecoHistorico(hashDedup: string, precoAtual: number): Promise<boolean> {
   if (!hashDedup || precoAtual <= 0) return false;
-  const db = getDbV3();
-  const row = db
+  const db = await getDbV3();
+  const row = await db
     .prepare("SELECT MIN(preco) as menor, COUNT(*) as total FROM historico_precos WHERE hash_dedup = ?")
     .get(hashDedup) as { menor: number | null; total: number } | undefined;
   if (!row || row.total < 2 || row.menor === null) return false;

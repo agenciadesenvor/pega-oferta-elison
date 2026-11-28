@@ -11,19 +11,19 @@ import { autenticarApiV1 } from "@/lib/api-tokens";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  if (!autenticarApiV1(req).ok) {
+  if (!(await autenticarApiV1(req)).ok) {
     return NextResponse.json({ erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." }, { status: 401 });
   }
-  const db = getDbV4();
-  const ofertas = db.prepare("SELECT * FROM ofertas ORDER BY criado_em DESC LIMIT 50").all();
+  const db = await getDbV4();
+  const ofertas = await db.prepare("SELECT * FROM ofertas ORDER BY criado_em DESC LIMIT 50").all();
   return NextResponse.json({ ofertas });
 }
 
 export async function POST(req: Request) {
-  if (!autenticarApiV1(req).ok) {
+  if (!(await autenticarApiV1(req)).ok) {
     return NextResponse.json({ erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." }, { status: 401 });
   }
-  const db = getDbV4();
+  const db = await getDbV4();
   const body = (await req.json()) as {
     texto?: string;
     marca_id?: string;
@@ -39,8 +39,8 @@ export async function POST(req: Request) {
 
   const marca = (
     body.marca_id
-      ? db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
-      : db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
+      ? await db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
+      : await db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
   ) as Marca | undefined;
 
   if (!marca) {
@@ -48,7 +48,7 @@ export async function POST(req: Request) {
   }
 
   const parseada = await parsearTextoOferta(body.texto, marca);
-  if (jaExisteRecente(parseada.hash_dedup)) {
+  if (await jaExisteRecente(parseada.hash_dedup)) {
     return NextResponse.json({ duplicada: true, parseada }, { status: 409 });
   }
 
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
       ? new Date(body.criado_em).toISOString()
       : new Date().toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO ofertas (
       id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
       cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
@@ -87,9 +87,9 @@ export async function POST(req: Request) {
     criadoEm
   );
 
-  if (parseada.cupom) registrarCupomAutomatico(parseada.cupom, parseada.loja, parseada.titulo);
-  registrarPrecoHistorico(parseada.hash_dedup, parseada.preco);
+  if (parseada.cupom) await registrarCupomAutomatico(parseada.cupom, parseada.loja, parseada.titulo);
+  await registrarPrecoHistorico(parseada.hash_dedup, parseada.preco);
   const disparo = body.disparar ? await dispararOferta(id) : null;
-  const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
+  const oferta = await db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
   return NextResponse.json({ oferta, disparo }, { status: 201 });
 }

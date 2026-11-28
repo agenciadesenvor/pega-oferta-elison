@@ -7,20 +7,27 @@ import { ArrowUpRight, Flame, Tag, TrendingDown } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-export default function VitrinePage() {
-  const db = getDb();
-  const dbV3 = getDbV3();
-  const config = getConfigOperacao();
+export default async function VitrinePage() {
+  const db = await getDb();
+  const dbV3 = await getDbV3();
+  const config = await getConfigOperacao();
 
-  const ofertas = db
+  const ofertas = await db
     .prepare(
       "SELECT * FROM ofertas WHERE status = 'enviada' AND exemplo = 0 ORDER BY criado_em DESC LIMIT 60"
     )
     .all() as unknown as Oferta[];
 
-  const cuponsAtivos = dbV3
+  const cuponsAtivos = await dbV3
     .prepare("SELECT * FROM cupons WHERE status IN ('ativo', 'acabando') ORDER BY criado_em DESC LIMIT 8")
     .all() as unknown as Cupom[];
+
+  const menoresPrecos = new Map<string, boolean>();
+  await Promise.all(
+    ofertas.map(async (o) => {
+      menoresPrecos.set(o.id, await isMenorPrecoHistorico(o.hash_dedup, o.preco));
+    })
+  );
 
   return (
     <div className="min-h-screen bg-fundo text-tinta">
@@ -77,7 +84,7 @@ export default function VitrinePage() {
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {ofertas.map((o) => {
-              const menorPreco = isMenorPrecoHistorico(o.hash_dedup, o.preco);
+              const menorPreco = menoresPrecos.get(o.id) ?? false;
               return (
                 <article
                   key={o.id}

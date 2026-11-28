@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const padrao = lerPadraoCupom();
-  const linksResolvidos = resolverLinksLojasComAfiliado(padrao);
+  const linksResolvidos = await resolverLinksLojasComAfiliado(padrao);
   return NextResponse.json({ padrao, linksResolvidos });
 }
 
@@ -43,6 +43,6 @@ export async function PUT(req: Request) {
   };
 
   salvarPadraoCupom(proximo);
-  const linksResolvidos = resolverLinksLojasComAfiliado(proximo);
+  const linksResolvidos = await resolverLinksLojasComAfiliado(proximo);
   return NextResponse.json({ ok: true, padrao: proximo, linksResolvidos });
 }

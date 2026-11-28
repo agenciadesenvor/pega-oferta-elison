@@ -2,15 +2,15 @@ import { NextResponse } from "next/server";
 import { getDb, gerarId, normalizarUrlFonte, type Fonte } from "@/lib/db";
 
 export async function GET() {
-  const db = getDb();
-  const fontes = db
+  const db = await getDb();
+  const fontes = await db
     .prepare("SELECT * FROM fontes ORDER BY criado_em DESC")
     .all() as unknown as Fonte[];
   return NextResponse.json({ fontes });
 }
 
 export async function POST(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as {
     nome?: string;
     tipo?: "rss" | "espelho" | "webhook";
@@ -29,21 +29,21 @@ export async function POST(req: Request) {
   if (urlNova) {
     const chave = normalizarUrlFonte(urlNova);
     const existente = (
-      db.prepare("SELECT * FROM fontes WHERE url != ''").all() as unknown as Fonte[]
+      await db.prepare("SELECT * FROM fontes WHERE url != ''").all() as unknown as Fonte[]
     ).find((f) => normalizarUrlFonte(f.url) === chave);
     if (existente) {
-      if (existente.ativa !== 1) db.prepare("UPDATE fontes SET ativa = 1 WHERE id = ?").run(existente.id);
-      const fonte = db.prepare("SELECT * FROM fontes WHERE id = ?").get(existente.id);
+      if (existente.ativa !== 1) await db.prepare("UPDATE fontes SET ativa = 1 WHERE id = ?").run(existente.id);
+      const fonte = await db.prepare("SELECT * FROM fontes WHERE id = ?").get(existente.id);
       return NextResponse.json({ fonte, ja_existia: true });
     }
   }
 
-  const marcaPadrao = db
+  const marcaPadrao = await db
     .prepare("SELECT id FROM marcas ORDER BY criado_em ASC LIMIT 1")
     .get() as { id: string } | undefined;
 
   const id = gerarId("fnt");
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO fontes (id, nome, tipo, url, loja_padrao, marca_id, ativa, intervalo_min, ultima_coleta, total_coletadas, criado_em)
     VALUES (?, ?, ?, ?, ?, ?, 1, ?, NULL, 0, ?)
   `).run(
@@ -57,6 +57,6 @@ export async function POST(req: Request) {
     new Date().toISOString()
   );
 
-  const fonte = db.prepare("SELECT * FROM fontes WHERE id = ?").get(id);
+  const fonte = await db.prepare("SELECT * FROM fontes WHERE id = ?").get(id);
   return NextResponse.json({ fonte }, { status: 201 });
 }

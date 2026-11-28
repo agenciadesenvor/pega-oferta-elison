@@ -6,7 +6,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as {
     status?: string;
     titulo?: string;
@@ -14,25 +14,25 @@ export async function PATCH(
     cupom?: string;
   };
 
-  const existente = db.prepare("SELECT id FROM ofertas WHERE id = ?").get(id);
+  const existente = await db.prepare("SELECT id FROM ofertas WHERE id = ?").get(id);
   if (!existente) {
     return NextResponse.json({ erro: "Oferta nao encontrada." }, { status: 404 });
   }
 
   if (body.status) {
-    db.prepare("UPDATE ofertas SET status = ? WHERE id = ?").run(body.status, id);
+    await db.prepare("UPDATE ofertas SET status = ? WHERE id = ?").run(body.status, id);
   }
   if (typeof body.titulo === "string") {
-    db.prepare("UPDATE ofertas SET titulo = ? WHERE id = ?").run(body.titulo, id);
+    await db.prepare("UPDATE ofertas SET titulo = ? WHERE id = ?").run(body.titulo, id);
   }
   if (typeof body.preco === "number") {
-    db.prepare("UPDATE ofertas SET preco = ? WHERE id = ?").run(body.preco, id);
+    await db.prepare("UPDATE ofertas SET preco = ? WHERE id = ?").run(body.preco, id);
   }
   if (typeof body.cupom === "string") {
-    db.prepare("UPDATE ofertas SET cupom = ? WHERE id = ?").run(body.cupom, id);
+    await db.prepare("UPDATE ofertas SET cupom = ? WHERE id = ?").run(body.cupom, id);
   }
 
-  const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
+  const oferta = await db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
   return NextResponse.json({ oferta });
 }
 
@@ -41,7 +41,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
-  db.prepare("DELETE FROM ofertas WHERE id = ?").run(id);
+  const db = await getDb();
+  await db.prepare("DELETE FROM ofertas WHERE id = ?").run(id);
   return NextResponse.json({ ok: true });
 }

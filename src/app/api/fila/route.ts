@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { getDb, getConfigOperacao } from "@/lib/db";
 
 export async function GET() {
-  const db = getDb();
-  const envios = db
+  const db = await getDb();
+  const envios = await db
     .prepare(`
       SELECT e.*, o.titulo as oferta_titulo, o.loja as oferta_loja, o.preco as oferta_preco
       FROM envios e
@@ -15,7 +15,7 @@ export async function GET() {
 
   const inicioHoje = new Date();
   inicioHoje.setHours(0, 0, 0, 0);
-  const hoje = db
+  const hoje = await db
     .prepare(
       "SELECT COUNT(*) as total FROM envios WHERE status IN ('enviado', 'simulado') AND criado_em >= ?"
     )
@@ -24,6 +24,6 @@ export async function GET() {
   return NextResponse.json({
     envios,
     envios_hoje: hoje.total,
-    config: getConfigOperacao(),
+    config: await getConfigOperacao(),
   });
 }

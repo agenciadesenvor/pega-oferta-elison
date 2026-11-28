@@ -10,8 +10,8 @@ let novasUltima = 0;
 let duplicadasUltima = 0;
 
 export async function GET() {
-  const db = getDb();
-  const row = db
+  const db = await getDb();
+  const row = await db
     .prepare("SELECT COUNT(*) as total FROM fontes WHERE tipo = 'rss' AND ativa = 1")
     .get() as { total: number };
   return NextResponse.json({
@@ -25,7 +25,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json().catch(() => ({}))) as {
     fonte_id?: string;
     automatico?: boolean;
@@ -37,8 +37,8 @@ export async function POST(req: Request) {
 
   const fontes = (
     body.fonte_id
-      ? db.prepare("SELECT * FROM fontes WHERE id = ?").all(body.fonte_id)
-      : db.prepare("SELECT * FROM fontes WHERE tipo = 'rss' AND ativa = 1").all()
+      ? await db.prepare("SELECT * FROM fontes WHERE id = ?").all(body.fonte_id)
+      : await db.prepare("SELECT * FROM fontes WHERE tipo = 'rss' AND ativa = 1").all()
   ) as unknown as Fonte[];
 
   if (fontes.length === 0) {

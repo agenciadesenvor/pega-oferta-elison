@@ -6,8 +6,8 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
-  const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id) as
+  const db = await getDb();
+  const oferta = await db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id) as
     | Oferta
     | undefined;
 
@@ -15,6 +15,6 @@ export async function GET(
     return NextResponse.redirect(new URL("/vitrine", req.url));
   }
 
-  db.prepare("UPDATE ofertas SET cliques = cliques + 1 WHERE id = ?").run(id);
+  await db.prepare("UPDATE ofertas SET cliques = cliques + 1 WHERE id = ?").run(id);
   return NextResponse.redirect(oferta.url_afiliado, { status: 302 });
 }

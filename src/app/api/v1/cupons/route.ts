@@ -6,21 +6,21 @@ import { registrarCupomAutomatico } from "@/lib/scraper-og";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  if (!autenticarApiV1(req).ok) {
+  if (!(await autenticarApiV1(req)).ok) {
     return NextResponse.json(
       { erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." },
       { status: 401 }
     );
   }
-  const db = getDbV3();
-  const cupons = db
+  const db = await getDbV3();
+  const cupons = await db
     .prepare("SELECT * FROM cupons ORDER BY criado_em DESC LIMIT 50")
     .all();
   return NextResponse.json({ cupons });
 }
 
 export async function POST(req: Request) {
-  if (!autenticarApiV1(req).ok) {
+  if (!(await autenticarApiV1(req)).ok) {
     return NextResponse.json(
       { erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." },
       { status: 401 }
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   if (!body.codigo?.trim()) {
     return NextResponse.json({ erro: "Campo codigo obrigatorio." }, { status: 400 });
   }
-  registrarCupomAutomatico(
+  await registrarCupomAutomatico(
     body.codigo.trim().toUpperCase(),
     (body.loja || "outra").trim(),
     (body.descricao || "").trim()

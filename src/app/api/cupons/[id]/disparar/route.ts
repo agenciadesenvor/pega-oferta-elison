@@ -24,8 +24,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDbV3();
-  const row = db.prepare("SELECT * FROM cupons WHERE id = ?").get(id) as unknown as Cupom | undefined;
+  const db = await getDbV3();
+  const row = await db.prepare("SELECT * FROM cupons WHERE id = ?").get(id) as unknown as Cupom | undefined;
   if (!row) {
     return NextResponse.json({ erro: "Cupom nao encontrado." }, { status: 404 });
   }
@@ -47,9 +47,9 @@ export async function POST(
     );
   }
 
-  const cfg = getConfigOperacao();
+  const cfg = await getConfigOperacao();
   const padrao = lerPadraoCupom();
-  const linksResolvidos = resolverLinksLojasComAfiliado(padrao);
+  const linksResolvidos = await resolverLinksLojasComAfiliado(padrao);
   const lojaNome = NOMES_LOJAS[row.loja] || row.loja;
   const linkFinal = (body.link_cupom || linksResolvidos[row.loja] || "").trim();
   const validadeLimpa =

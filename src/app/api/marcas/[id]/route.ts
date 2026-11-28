@@ -7,15 +7,15 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as Partial<Marca>;
 
-  const atual = db.prepare("SELECT * FROM marcas WHERE id = ?").get(id) as Marca | undefined;
+  const atual = await db.prepare("SELECT * FROM marcas WHERE id = ?").get(id) as Marca | undefined;
   if (!atual) {
     return NextResponse.json({ erro: "Marca nao encontrada." }, { status: 404 });
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE marcas SET
       nome = ?,
       nichos = ?,
@@ -44,6 +44,6 @@ export async function PATCH(
     id
   );
 
-  const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(id);
+  const marca = await db.prepare("SELECT * FROM marcas WHERE id = ?").get(id);
   return NextResponse.json({ marca });
 }

@@ -26,11 +26,11 @@ function dentroDaJanela(inicio: string, fim: string): boolean {
   return minAtual >= minInicio && minAtual <= minFim;
 }
 
-function contarEnviosHoje(): number {
-  const db = getDb();
+async function contarEnviosHoje(): Promise<number> {
+  const db = await getDb();
   const inicioHoje = new Date();
   inicioHoje.setHours(0, 0, 0, 0);
-  const row = db
+  const row = await db
     .prepare(
       "SELECT COUNT(*) as total FROM envios WHERE status IN ('enviado', 'simulado') AND criado_em >= ?"
     )
@@ -173,8 +173,8 @@ export async function dispararOferta(
   ofertaId: string,
   ignorarTravas = false
 ): Promise<ResultadoDisparo> {
-  const db = getDb();
-  const oferta = db
+  const db = await getDb();
+  const oferta = await db
     .prepare("SELECT * FROM ofertas WHERE id = ?")
     .get(ofertaId) as Oferta | undefined;
   if (!oferta) {
@@ -187,7 +187,7 @@ export async function dispararOferta(
     };
   }
 
-  const marca = db
+  const marca = await db
     .prepare("SELECT * FROM marcas WHERE id = ?")
     .get(oferta.marca_id) as Marca | undefined;
   if (!marca) {
@@ -200,14 +200,14 @@ export async function dispararOferta(
     };
   }
 
-  const cfg = getConfigOperacao();
+  const cfg = await getConfigOperacao();
   const mensagem = formatarMensagemOferta(oferta, marca.template_mensagem);
 
   // Travas de seguranca (anti-ban)
   if (!ignorarTravas && !cfg.modo_teste) {
-    const hoje = contarEnviosHoje();
+    const hoje = await contarEnviosHoje();
     if (hoje >= cfg.limite_diario) {
-      db.prepare(
+      await db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'sistema', 'limite', 'bloqueado', ?, ?, ?)"
       ).run(
         gerarId("env"),
@@ -226,7 +226,7 @@ export async function dispararOferta(
     }
 
     if (!dentroDaJanela(cfg.horario_inicio, cfg.horario_fim)) {
-      db.prepare(
+      await db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'sistema', 'horario', 'bloqueado', ?, ?, ?)"
       ).run(
         gerarId("env"),
@@ -245,7 +245,7 @@ export async function dispararOferta(
     }
   }
 
-  const conexoes = db
+  const conexoes = await db
     .prepare("SELECT * FROM conexoes WHERE marca_id = ? AND ativa = 1")
     .all(marca.id) as unknown as Conexao[];
 
@@ -256,7 +256,7 @@ export async function dispararOferta(
       ? "Modo teste ativo — mensagem gerada e registrada sem disparar para grupos."
       : "Nenhuma conexao ativa vinculada a esta marca.";
 
-    db.prepare(
+    await db.prepare(
       "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, ?, ?, 'simulado', ?, ?, ?)"
     ).run(
       gerarId("env"),
@@ -269,7 +269,7 @@ export async function dispararOferta(
       new Date().toISOString()
     );
 
-    db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
+    await db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
       new Date().toISOString(),
       oferta.id
     );
@@ -288,7 +288,7 @@ export async function dispararOferta(
 
   for (const cnx of conexoes) {
     const r = await enviarParaConexao(cnx, mensagem, oferta.imagem_url);
-    db.prepare(
+    await db.prepare(
       "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
       gerarId("env"),
@@ -306,7 +306,7 @@ export async function dispararOferta(
   }
 
   if (sucessos > 0) {
-    db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
+    await db.prepare("UPDATE ofertas SET status = 'enviada', enviada_em = ? WHERE id = ?").run(
       new Date().toISOString(),
       oferta.id
     );

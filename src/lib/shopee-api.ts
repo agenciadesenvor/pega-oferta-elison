@@ -11,44 +11,45 @@ import type { LojaDetectada } from "./afiliado";
 const ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql";
 const cache = new Map<string, string>();
 
-function lerCfg(chave: string): string {
-  const row = getDb().prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(chave) as
+async function lerCfg(chave: string): Promise<string> {
+  const row = await (await getDb()).prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(chave) as
     | { valor: string }
     | undefined;
   return (row?.valor || "").trim();
 }
 
-function gravarCfg(chave: string, valor: string) {
-  getDb()
+async function gravarCfg(chave: string, valor: string) {
+  await (await getDb())
     .prepare(
       "INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
     )
     .run(chave, valor);
 }
 
-export function credenciaisShopee(): { appId: string; secret: string } | null {
-  const appId = lerCfg("shopee_api_app_id");
-  const secret = lerCfg("shopee_api_secret");
+export async function credenciaisShopee(): Promise<{ appId: string; secret: string } | null> {
+  const appId = await lerCfg("shopee_api_app_id");
+  const secret = await lerCfg("shopee_api_secret");
   return appId && secret ? { appId, secret } : null;
 }
 
 /** O que a tela pode ver: nunca devolve a Secret. */
-export function statusShopeeApi(): { configurado: boolean; app_id: string } {
-  return { configurado: Boolean(credenciaisShopee()), app_id: lerCfg("shopee_api_app_id") };
+export async function statusShopeeApi(): Promise<{ configurado: boolean; app_id: string }> {
+  return { configurado: Boolean(await credenciaisShopee()), app_id: await lerCfg("shopee_api_app_id") };
 }
 
-export function salvarCredenciaisShopee(appId: string, secret?: string) {
-  gravarCfg("shopee_api_app_id", appId.trim());
+export async function salvarCredenciaisShopee(appId: string, secret?: string) {
+  await gravarCfg("shopee_api_app_id", appId.trim());
   // Secret vazia mantem a atual (a tela nao recebe a Secret de volta)
-  if (secret !== undefined && secret.trim()) gravarCfg("shopee_api_secret", secret.trim());
-  if (!appId.trim()) gravarCfg("shopee_api_secret", "");
+  if (secret !== undefined && secret.trim()) await gravarCfg("shopee_api_secret", secret.trim());
+  if (!appId.trim()) await gravarCfg("shopee_api_secret", "");
   cache.clear();
 }
 
 export async function gerarLinkCurtoShopee(
   originUrl: string,
-  cred = credenciaisShopee()
+  credInformada?: { appId: string; secret: string } | null
 ): Promise<{ ok: true; link: string } | { ok: false; erro: string }> {
+  const cred = credInformada === undefined ? await credenciaisShopee() : credInformada;
   if (!cred) return { ok: false, erro: "AppID e Secret da Shopee não configurados." };
   const emCache = cache.get(originUrl);
   if (emCache) return { ok: true, link: emCache };
@@ -97,7 +98,7 @@ export async function gerarLinkCurtoShopee(
 export async function finalizarLinkAfiliado<
   T extends { urlAfiliado: string; loja: LojaDetectada; convertido: boolean },
 >(conv: T, urlProduto: string): Promise<T> {
-  if (conv.loja !== "shopee" || !credenciaisShopee()) return conv;
+  if (conv.loja !== "shopee" || !await credenciaisShopee()) return conv;
   let limpa = urlProduto;
   try {
     const u = new URL(urlProduto);

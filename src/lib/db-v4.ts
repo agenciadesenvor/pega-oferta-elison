@@ -1,16 +1,17 @@
 import { gerarId } from "./db";
 
-function lerCfg(chave: string, padrao: string): string {
-  const db = getDbV3();
-  const row = db.prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(chave) as { valor: string } | undefined;
+async function lerCfg(chave: string, padrao: string): Promise<string> {
+  const db = await getDbV3();
+  const row = await db.prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(chave) as { valor: string } | undefined;
   return row?.valor ?? padrao;
 }
 
-function gravarCfg(chave: string, valor: string) {
-  const db = getDbV3();
-  db.prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor").run(chave, valor);
+async function gravarCfg(chave: string, valor: string) {
+  const db = await getDbV3();
+  await db.prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor").run(chave, valor);
 }
 import { getDbV3 } from "./db-v3";
+import type { Db } from "./sql";
 
 export interface MonitorPreco {
   id: string;
@@ -46,13 +47,22 @@ export interface ConfigAutomacao {
   ultimo_ciclo: string;
 }
 
-let inicializadoV4 = false;
+let iniciandoV4: Promise<Db> | null = null;
 
-export function getDbV4() {
-  const db = getDbV3();
-  if (inicializadoV4) return db;
+export function getDbV4(): Promise<Db> {
+  if (!iniciandoV4) {
+    iniciandoV4 = iniciarV4().catch((err) => {
+      iniciandoV4 = null;
+      throw err;
+    });
+  }
+  return iniciandoV4;
+}
 
-  db.exec(`
+async function iniciarV4(): Promise<Db> {
+  const db = await getDbV3();
+
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS monitores_preco (
       id TEXT PRIMARY KEY,
       titulo TEXT NOT NULL,
@@ -80,54 +90,53 @@ export function getDbV4() {
   `);
 
   try {
-    db.exec("ALTER TABLE ofertas ADD COLUMN origem_label TEXT NOT NULL DEFAULT ''");
+    await db.exec("ALTER TABLE ofertas ADD COLUMN origem_label TEXT NOT NULL DEFAULT ''");
   } catch {
     /* coluna ja existe */
   }
-  db.exec("UPDATE ofertas SET origem_label = 'Exemplo' WHERE exemplo = 1 AND origem_label = ''");
-  seedV4(db);
-  inicializadoV4 = true;
+  await db.exec("UPDATE ofertas SET origem_label = 'Exemplo' WHERE exemplo = 1 AND origem_label = ''");
+  await seedV4(db);
   return db;
 }
 
-function seedV4(db: ReturnType<typeof getDbV3>) {
+async function seedV4(db: Db) {
   // Instalacao limpa: remove os monitores ficticios de demonstracao
-  db.prepare("DELETE FROM monitores_preco WHERE id LIKE 'mon_demo%'").run();
+  await db.prepare("DELETE FROM monitores_preco WHERE id LIKE 'mon_demo%'").run();
 }
 
-export function getConfigAutomacao(): ConfigAutomacao {
-  getDbV4();
+export async function getConfigAutomacao(): Promise<ConfigAutomacao> {
+  await getDbV4();
   return {
-    ativo: lerCfg("auto_ativo", "false") === "true",
-    intervalo_minutos: Math.max(1, Number(lerCfg("auto_intervalo_min", "5")) || 5),
-    disparar_aprovadas: lerCfg("auto_disparar_aprovadas", "false") === "true",
-    coletar_rss: lerCfg("auto_coletar_rss", "true") !== "false",
-    checar_monitores: lerCfg("auto_checar_monitores", "true") !== "false",
-    ultimo_ciclo: lerCfg("auto_ultimo_ciclo", ""),
+    ativo: await lerCfg("auto_ativo", "false") === "true",
+    intervalo_minutos: Math.max(1, Number(await lerCfg("auto_intervalo_min", "5")) || 5),
+    disparar_aprovadas: await lerCfg("auto_disparar_aprovadas", "false") === "true",
+    coletar_rss: await lerCfg("auto_coletar_rss", "true") !== "false",
+    checar_monitores: await lerCfg("auto_checar_monitores", "true") !== "false",
+    ultimo_ciclo: await lerCfg("auto_ultimo_ciclo", ""),
   };
 }
 
-export function salvarConfigAutomacao(parcial: Partial<ConfigAutomacao>): ConfigAutomacao {
-  getDbV4();
-  if (parcial.ativo !== undefined) gravarCfg("auto_ativo", String(Boolean(parcial.ativo)));
+export async function salvarConfigAutomacao(parcial: Partial<ConfigAutomacao>): Promise<ConfigAutomacao> {
+  await getDbV4();
+  if (parcial.ativo !== undefined) await gravarCfg("auto_ativo", String(Boolean(parcial.ativo)));
   if (parcial.intervalo_minutos !== undefined) {
-    gravarCfg("auto_intervalo_min", String(Math.max(1, Math.min(240, Number(parcial.intervalo_minutos) || 5))));
+    await gravarCfg("auto_intervalo_min", String(Math.max(1, Math.min(240, Number(parcial.intervalo_minutos) || 5))));
   }
   if (parcial.disparar_aprovadas !== undefined) {
-    gravarCfg("auto_disparar_aprovadas", String(Boolean(parcial.disparar_aprovadas)));
+    await gravarCfg("auto_disparar_aprovadas", String(Boolean(parcial.disparar_aprovadas)));
   }
-  if (parcial.coletar_rss !== undefined) gravarCfg("auto_coletar_rss", String(Boolean(parcial.coletar_rss)));
+  if (parcial.coletar_rss !== undefined) await gravarCfg("auto_coletar_rss", String(Boolean(parcial.coletar_rss)));
   if (parcial.checar_monitores !== undefined) {
-    gravarCfg("auto_checar_monitores", String(Boolean(parcial.checar_monitores)));
+    await gravarCfg("auto_checar_monitores", String(Boolean(parcial.checar_monitores)));
   }
-  if (parcial.ultimo_ciclo !== undefined) gravarCfg("auto_ultimo_ciclo", parcial.ultimo_ciclo);
-  return getConfigAutomacao();
+  if (parcial.ultimo_ciclo !== undefined) await gravarCfg("auto_ultimo_ciclo", parcial.ultimo_ciclo);
+  return await getConfigAutomacao();
 }
 
-export function registrarLogAutomacao(dados: Omit<AutomacaoLog, "id" | "criado_em">) {
-  const db = getDbV4();
+export async function registrarLogAutomacao(dados: Omit<AutomacaoLog, "id" | "criado_em">) {
+  const db = await getDbV4();
   const agora = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO automacao_log
       (id, ofertas_coletadas, monitores_checados, alertas_disparados, envios_feitos, detalhe, criado_em)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -140,5 +149,5 @@ export function registrarLogAutomacao(dados: Omit<AutomacaoLog, "id" | "criado_e
     dados.detalhe,
     agora
   );
-  gravarCfg("auto_ultimo_ciclo", agora);
+  await gravarCfg("auto_ultimo_ciclo", agora);
 }

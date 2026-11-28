@@ -13,8 +13,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, resultado: res });
   }
 
-  const db = getDbV4();
-  const todos = db
+  const db = await getDbV4();
+  const todos = await db
     .prepare("SELECT id FROM monitores_preco WHERE ativo = 1 LIMIT 15")
     .all() as unknown as Array<{ id: string }>;
 

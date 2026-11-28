@@ -6,8 +6,8 @@ import { registrarCupomAutomatico } from "@/lib/scraper-og";
 import { registrarPrecoHistorico } from "@/lib/db-v3";
 
 export async function GET(req: Request) {
-  expirarOfertasAntigas();
-  const db = getDb();
+  await expirarOfertasAntigas();
+  const db = await getDb();
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status");
   const loja = searchParams.get("loja");
@@ -36,10 +36,10 @@ export async function GET(req: Request) {
   }
 
   sql += " ORDER BY criado_em DESC LIMIT 1000";
-  const ofertas = db.prepare(sql).all(...params) as unknown as Oferta[];
+  const ofertas = await db.prepare(sql).all(...params) as unknown as Oferta[];
 
   // Contagem real por status (mesma regra do menu lateral), sem exemplos
-  const linhas = db
+  const linhas = await db
     .prepare("SELECT status, COUNT(*) as total FROM ofertas WHERE exemplo = 0 GROUP BY status")
     .all() as Array<{ status: string; total: number }>;
   const por = Object.fromEntries(linhas.map((l) => [l.status, Number(l.total)])) as Record<string, number>;
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const body = (await req.json()) as {
     texto?: string;
     marca_id?: string;
@@ -68,8 +68,8 @@ export async function POST(req: Request) {
 
   const marca = (
     body.marca_id
-      ? db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
-      : db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
+      ? await db.prepare("SELECT * FROM marcas WHERE id = ?").get(body.marca_id)
+      : await db.prepare("SELECT * FROM marcas ORDER BY criado_em ASC LIMIT 1").get()
   ) as Marca | undefined;
 
   if (!marca) {
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
 
   const parseada = await parsearTextoOferta(body.texto, marca);
 
-  if (!body.forcar_duplicada && jaExisteRecente(parseada.hash_dedup)) {
+  if (!body.forcar_duplicada && await jaExisteRecente(parseada.hash_dedup)) {
     return NextResponse.json(
       {
         erro: "Oferta repetida bloqueada pela deduplicacao.",
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
   const agora = new Date().toISOString();
   const statusInicial = body.aprovar ? "aprovada" : "nova";
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO ofertas (
       id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
       cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
@@ -117,17 +117,17 @@ export async function POST(req: Request) {
     agora
   );
 
-  if (parseada.cupom) registrarCupomAutomatico(parseada.cupom, parseada.loja, parseada.titulo);
-  registrarPrecoHistorico(parseada.hash_dedup, parseada.preco);
-  const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
+  if (parseada.cupom) await registrarCupomAutomatico(parseada.cupom, parseada.loja, parseada.titulo);
+  await registrarPrecoHistorico(parseada.hash_dedup, parseada.preco);
+  const oferta = await db.prepare("SELECT * FROM ofertas WHERE id = ?").get(id);
   return NextResponse.json({ oferta, parseada }, { status: 201 });
 }
 
 export async function DELETE(req: Request) {
-  const db = getDb();
+  const db = await getDb();
   const { searchParams } = new URL(req.url);
   if (searchParams.get("exemplos") === "1") {
-    db.prepare("DELETE FROM ofertas WHERE exemplo = 1").run();
+    await db.prepare("DELETE FROM ofertas WHERE exemplo = 1").run();
     return NextResponse.json({ ok: true, mensagem: "Ofertas de exemplo removidas." });
   }
   return NextResponse.json({ erro: "Parametro exemplos=1 obrigatorio." }, { status: 400 });

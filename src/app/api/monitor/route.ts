@@ -15,8 +15,8 @@ const criarSchema = z.object({
 });
 
 export async function GET() {
-  const db = getDbV4();
-  const rows = db
+  const db = await getDbV4();
+  const rows = await db
     .prepare("SELECT * FROM monitores_preco ORDER BY CASE status WHEN 'alvo_atingido' THEN 0 ELSE 1 END, criado_em DESC")
     .all() as unknown as MonitorPreco[];
   return NextResponse.json({
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ erro: "Informe uma URL valida e um preco-alvo." }, { status: 400 });
   }
 
-  const db = getDbV4();
+  const db = await getDbV4();
   const { url, preco_alvo } = parsed.data;
   const loja = detectarLoja(url);
   const meta = await extrairMetadadosUrl(url);
@@ -43,13 +43,13 @@ export async function POST(req: Request) {
   const agora = new Date().toISOString();
   const id = gerarId("mon");
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO monitores_preco
       (id, titulo, url, loja, imagem_url, preco_atual, preco_alvo, menor_preco, ativo, status, ultimo_check, criado_em)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
   `).run(id, titulo, url, loja, meta.imagemUrl, precoAtual, preco_alvo, menorPreco, status, agora, agora);
 
-  const criado = db.prepare("SELECT * FROM monitores_preco WHERE id = ?").get(id) as unknown as MonitorPreco;
+  const criado = await db.prepare("SELECT * FROM monitores_preco WHERE id = ?").get(id) as unknown as MonitorPreco;
   return NextResponse.json({ monitor: { ...criado } }, { status: 201 });
 }
 
@@ -57,7 +57,7 @@ export async function DELETE(req: Request) {
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ erro: "ID obrigatorio" }, { status: 400 });
-  const db = getDbV4();
-  db.prepare("DELETE FROM monitores_preco WHERE id = ?").run(id);
+  const db = await getDbV4();
+  await db.prepare("DELETE FROM monitores_preco WHERE id = ?").run(id);
   return NextResponse.json({ ok: true });
 }
